@@ -1,66 +1,59 @@
 pipeline {
     agent {
-        // Use Node 16 Docker image as the build agent
         docker {
-            image 'node:16'  // Node.js 16 Docker image
-            args '-u root:root'  // Run as root user for necessary permissions
+            image 'node:16'
         }
     }
 
     environment {
-        REGISTRY = "docker.io"
-        IMAGE_NAME = "rulyw/project2"    
+        // Replace with your actual DockerHub or registry details
+        DOCKER_IMAGE = 'rulyw/project2'
+        IMAGE_TAG = "${env.BUILD_NUMBER}"
+        REGISTRY_CREDENTIALS = '0fddc893-4db9-4feb-a03e-c083bc43e47f' // Jenkins credentials ID
+        SNYK_TOKEN = credentials('e7a57800-508e-4504-8ae3-3ca06ac018c5')   // Jenkins secret text credential for Snyk
     }
 
     stages {
         stage('Install Dependencies') {
             steps {
-                script {
-                    // Install dependencies using npm
-                    sh 'npm install --save'
-                }
+                echo 'Installing dependencies...'
+                sh 'npm install --save'
             }
         }
 
         stage('Run Unit Tests') {
             steps {
-                script {
-                    // Run unit tests
-                    sh 'npm test'
-                }
+                echo 'Running unit tests...'
+                sh 'npm test'
             }
         }
 
-        stage('Scan for Vulnerabilities') {
+        stage('Security Scan with Snyk') {
             steps {
-                script {
-                    // Install Snyk and run vulnerability scan
-                    sh 'npm install -g snyk'  // Install Snyk CLI
-                    sh 'snyk test'  // Run the vulnerability scan
-
-                    // Fail the pipeline if High/Critical vulnerabilities are found
-                    sh 'snyk test --all-projects --fail-on=high'
-                }
+                echo 'Running security scan using Snyk...'
+                sh '''
+                    npm install -g snyk
+                    snyk auth ${SNYK_TOKEN}
+                    snyk test --severity-threshold=high
+                '''
             }
         }
 
         stage('Build Docker Image') {
             steps {
-                script {
-                    // Build Docker image
-                    sh "docker build -t ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER} ."
-                }
+                echo 'Building Docker image...'
+                sh "docker build -t ${DOCKER_IMAGE}:${IMAGE_TAG} ."
             }
         }
 
         stage('Push Docker Image') {
             steps {
-                script {
-                    // Log into Docker registry and push the image
-                    withCredentials([usernamePassword(credentialsId: 'docker-credentials', usernameVariable: 'DOCKER_USERNAME', passwordVariable: 'DOCKER_PASSWORD')]) {
-                        sh "docker login -u ${DOCKER_USERNAME} -p ${DOCKER_PASSWORD} ${REGISTRY}"
-                        sh "docker push ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER}"
-                    }
+                echo 'Pushing Docker image to registry...'
+                withCredentials([usernamePassword(credentialsId: "${REGISTRY_CREDENTIALS}", passwordVariable: 'DOCKER_PASS', usernameVariable: 'DOCKER_USER')]) {
+                    sh '''
+                        echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                        docker push ${DOCKER_IMAGE}:${IMAGE_TAG}
+                    '''
                 }
             }
         }
@@ -68,14 +61,8 @@ pipeline {
 
     post {
         always {
-            // Clean up Docker images after the pipeline run
-            sh "docker system prune -f"
-        }
-        success {
-            echo 'Build and deployment successful!'
-        }
-        failure {
-            echo 'Build or deployment failed.'
+            echo 'Cleaning up...'
+            sh 'docker system prune -f' // Clean up unused Docker resources after each build
         }
     }
 }
