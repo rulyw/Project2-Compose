@@ -1,0 +1,43 @@
+version: '3.8'
+
+services:
+  # Docker-in-Docker (DinD) service 
+  dind:
+    container_name: dind-assignment2  # container name for DinD
+    image: docker:19.03.12-dind
+    privileged: true  # Allow Docker to run within Docker (required for DinD)
+    environment:
+      DOCKER_TLS_CERTDIR: "/certs"  # Enable TLS certs 
+    volumes:
+      - docker-certs:/certs/client  # Mount certs directory
+      - docker-data:/var/lib/docker  # Mount Docker layer cache
+    networks:
+      - jenkins_network
+
+  # Jenkins service 
+  jenkins:
+    container_name: jenkins-assignment2  # container name for Jenkins
+    image: jenkins/jenkins:lts
+    environment:
+      JENKINS_OPTS: "--prefix=/jenkins"  # Jenkins URL 
+    ports:
+      - "8080:8080"  # Expose Jenkins UI
+      - "50000:50000"  # Expose Jenkins agent port for communication
+    volumes:
+      - jenkins_home:/var/jenkins_home  # Persistent storage for Jenkins
+      - /var/run/docker.sock:/var/run/docker.sock  # Mount Docker socket for Jenkins to communicate with Docker daemon
+    depends_on:
+      - dind  # Jenkins depends on DinD service
+    networks:
+      - jenkins_network
+
+# Named volumes for persistent data storage
+volumes:
+  jenkins_home: {}
+  docker-data: {}
+  docker-certs: {}
+
+# Networks for isolating services
+networks:
+  jenkins_network:
+    driver: bridge
